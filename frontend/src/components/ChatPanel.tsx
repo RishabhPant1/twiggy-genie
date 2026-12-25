@@ -1,15 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  ArrowRight,
   ChevronDown,
   ChevronRight,
+  Clock,
   History,
   Mic,
   MicOff,
+  RotateCcw,
   Send,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
   SquarePen,
+  Star,
+  Store,
   Trash2,
   Volume2,
   VolumeX,
@@ -24,9 +29,11 @@ import type {
   OrderData,
   SuggestionsData,
   ToolTraceEntry,
+  UserProfile,
 } from "../types";
 
 interface Props {
+  user: UserProfile;
   sessionId: string;
   sessions: ChatSessionSummary[];
   messages: ChatMsg[];
@@ -51,6 +58,7 @@ interface SpeechRecognitionInstance {
 }
 
 export function ChatPanel({
+  user,
   sessionId,
   sessions,
   messages,
@@ -377,7 +385,7 @@ export function ChatPanel({
             type="button"
             onClick={handleReset}
             title="Start a new chat"
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-stone-200 bg-white text-stone-700 hover:border-brand-500 hover:text-brand-600 text-xs font-medium transition"
+            className="xl:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-stone-200 bg-white text-stone-700 hover:border-brand-500 hover:text-brand-600 text-xs font-medium transition"
           >
             <SquarePen className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">New chat</span>
@@ -386,7 +394,7 @@ export function ChatPanel({
             type="button"
             onClick={() => setShowHistory((v) => !v)}
             title="View older chats"
-            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition ${
+            className={`xl:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition ${
               showHistory
                 ? "border-brand-500 bg-brand-50 text-brand-700"
                 : "border-stone-200 bg-white text-stone-700 hover:bg-stone-50"
@@ -403,20 +411,21 @@ export function ChatPanel({
           <button
             onClick={() => setSpeakReplies((v) => !v)}
             title={speakReplies ? "Voice replies on" : "Voice replies off"}
-            className={`p-1.5 rounded-lg border text-xs transition ${
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition ${
               speakReplies
                 ? "border-brand-500 bg-brand-50 text-brand-700"
-                : "border-stone-200 text-stone-500 hover:bg-stone-50"
+                : "border-stone-200 bg-white text-stone-600 hover:bg-stone-50"
             }`}
           >
             {speakReplies ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+            <span className="hidden sm:inline">{speakReplies ? "Voice On" : "Voice Off"}</span>
           </button>
         </div>
       </div>
 
       {/* Collapsible Older Chats List */}
       {showHistory && (
-        <div className="border-b border-stone-200 bg-stone-50 px-4 py-3 max-h-56 overflow-y-auto scrollbar-thin">
+        <div className="xl:hidden border-b border-stone-200 bg-stone-50 px-4 py-3 max-h-56 overflow-y-auto scrollbar-thin">
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs font-bold text-stone-700">Previous conversations</span>
             <button
@@ -475,29 +484,173 @@ export function ChatPanel({
 
       {/* Messages */}
       <div ref={scrollRef} className="flex-1 overflow-y-auto scrollbar-thin p-4 space-y-4">
-        {messages.length === 0 && (
-          <div className="py-10 text-center max-w-md mx-auto">
-            <div className="w-12 h-12 rounded-2xl bg-brand-50 text-brand-500 flex items-center justify-center mx-auto mb-3">
-              <Sparkles className="w-6 h-6" />
+        {messages.length === 0 && (() => {
+          const firstName = user.name?.split(" ")[0] || "there";
+          const topPicks = suggestions?.time_of_day?.restaurants?.slice(0, 4) ?? [];
+          const usuals = suggestions?.usuals?.slice(0, 3) ?? [];
+          const promptCards = [
+            {
+              title: "Spicy under ₹300",
+              subtitle: "Fast delivery • under 30 mins",
+              prompt: quickChips[1] || "Order something spicy under ₹300 in 30 mins",
+            },
+            {
+              title: "Desi comfort food",
+              subtitle: "Warm, filling dinner picks",
+              prompt: quickChips[2] || "Kuch tasty veg dinner batao under ₹350",
+            },
+            {
+              title: suggestions?.time_of_day?.time_slot
+                ? `${suggestions.time_of_day.time_slot} bite`
+                : "Quick meal near you",
+              subtitle: `Open right now in ${user.city}`,
+              prompt:
+                suggestions?.time_of_day?.suggested_prompt ||
+                `Find the best ${user.diet} meal in ${user.city} under ₹${user.default_budget}`,
+            },
+            user.allergens.length > 0
+              ? {
+                  title: "Allergy-safe picks",
+                  subtitle: `Filtered for no ${user.allergens.join(", ")}`,
+                  prompt: `Show safe ${user.allergens[0]}-free ${user.diet} options I can order right now`,
+                }
+              : {
+                  title: "Sweet treat under ₹200",
+                  subtitle: "Desserts & quick snacks",
+                  prompt: `Show me ${user.diet} desserts in ${user.city} under ₹200`,
+                },
+          ];
+
+          return (
+            <div className="max-w-3xl mx-auto py-4 sm:py-6 space-y-6">
+              {/* Hero */}
+              <div className="text-center">
+                <div className="w-12 h-12 rounded-2xl bg-brand-50 border border-brand-200 text-brand-500 flex items-center justify-center mx-auto mb-3 shadow-sm">
+                  <Sparkles className="w-6 h-6" />
+                </div>
+                <h3 className="text-xl sm:text-2xl font-bold text-stone-900 tracking-tight">
+                  What are you craving today, {firstName}?
+                </h3>
+                <p className="text-xs sm:text-sm text-stone-500 mt-1.5 max-w-lg mx-auto">
+                  Tell me what you feel like eating — I&rsquo;ll match your diet, allergens, and
+                  budget, then ask before placing any order.
+                </p>
+              </div>
+
+              {/* 2x2 Action Prompt Cards */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {promptCards.map((card) => (
+                  <button
+                    key={card.title}
+                    type="button"
+                    onClick={() => void sendMessage(card.prompt)}
+                    className="group text-left p-3.5 rounded-xl border border-stone-200 bg-stone-50/70 hover:border-brand-500 hover:bg-brand-50/60 transition"
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-0.5">
+                      <span className="text-xs font-bold text-stone-900 group-hover:text-brand-600 transition">
+                        {card.title}
+                      </span>
+                      <ArrowRight className="w-3.5 h-3.5 shrink-0 text-stone-400 group-hover:text-brand-500 group-hover:translate-x-0.5 transition" />
+                    </div>
+                    <p className="text-[11px] text-stone-500 truncate">{card.subtitle}</p>
+                    <p className="text-[11px] text-stone-600 mt-1.5 line-clamp-1 font-medium">
+                      &ldquo;{card.prompt}&rdquo;
+                    </p>
+                  </button>
+                ))}
+              </div>
+
+              {/* Time-of-Day Real Restaurant Picks */}
+              {topPicks.length > 0 && (
+                <div>
+                  <div className="flex items-center justify-between mb-2.5">
+                    <div className="flex items-center gap-1.5">
+                      <Store className="w-3.5 h-3.5 text-brand-500" />
+                      <span className="text-xs font-bold text-stone-800">
+                        {suggestions?.time_of_day?.time_slot} picks open near {user.city}
+                      </span>
+                    </div>
+                    <span className="text-[10px] font-medium text-stone-500">
+                      Click to inspect safe menu
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {topPicks.map((r) => (
+                      <button
+                        key={r.id}
+                        type="button"
+                        onClick={() =>
+                          void sendMessage(`Show me safe ${user.diet} dishes from ${r.name} (${r.id})`)
+                        }
+                        className="group text-left p-3 rounded-xl border border-stone-200 bg-white hover:border-brand-500 transition flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-stone-900 truncate group-hover:text-brand-600">
+                            {r.name}
+                          </div>
+                          <div className="text-[11px] text-stone-500 truncate mt-0.5">
+                            {r.cuisine}
+                          </div>
+                          <div className="flex items-center gap-2 text-[10px] text-stone-500 mt-1.5">
+                            <span className="inline-flex items-center gap-0.5 font-semibold text-amber-600">
+                              <Star className="w-3 h-3 fill-amber-500 text-amber-500" />
+                              {r.rating.toFixed(1)}
+                            </span>
+                            <span>•</span>
+                            <span className="inline-flex items-center gap-0.5">
+                              <Clock className="w-3 h-3" />
+                              {r.eta_minutes}m
+                            </span>
+                            <span>•</span>
+                            <span>{r.distance_km} km</span>
+                            {typeof r.safe_dish_count === "number" && (
+                              <>
+                                <span>•</span>
+                                <span className="text-emerald-700 font-semibold">
+                                  {r.safe_dish_count} safe
+                                </span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                        <ArrowRight className="w-4 h-4 text-stone-300 group-hover:text-brand-500 shrink-0 transition" />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Usuals Row */}
+              {usuals.length > 0 && (
+                <div>
+                  <div className="flex items-center gap-1.5 mb-2">
+                    <RotateCcw className="w-3.5 h-3.5 text-brand-500" />
+                    <span className="text-xs font-bold text-stone-800">Your usuals</span>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {usuals.map((u) => (
+                      <button
+                        key={`${u.restaurant_id}_${u.dish_id}`}
+                        type="button"
+                        onClick={() =>
+                          void sendMessage(
+                            `Add 1 ${u.dish_name} from ${u.restaurant_name} (${u.restaurant_id}) to my cart`
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-stone-200 bg-white hover:border-brand-500 hover:bg-brand-50 text-xs text-stone-700 transition"
+                      >
+                        <span className="font-semibold">{u.dish_name}</span>
+                        <span className="text-[10px] text-stone-400">
+                          • {u.restaurant_name} ({u.times_ordered}x)
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
-            <h3 className="text-base font-bold text-stone-900">What are you craving today?</h3>
-            <p className="text-xs text-stone-500 mt-1">
-              Talk in English or Hinglish, or tap the mic. Every cart change runs through our
-              safety-guarded MCP tools and waits for your confirmation before ordering.
-            </p>
-            <div className="flex flex-wrap justify-center gap-2 mt-5">
-              {quickChips.map((chip) => (
-                <button
-                  key={chip}
-                  onClick={() => void sendMessage(chip)}
-                  className="text-xs px-3 py-1.5 rounded-full border border-stone-200 bg-stone-50 hover:border-brand-500 hover:bg-brand-50 text-stone-700 transition"
-                >
-                  {chip}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
+          );
+        })()}
 
         {messages.map((m) => (
           <div

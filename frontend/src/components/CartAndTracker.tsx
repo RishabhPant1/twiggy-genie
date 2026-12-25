@@ -1,13 +1,17 @@
 import { useState } from "react";
 import {
   AlertTriangle,
+  ArrowRight,
   CheckCircle2,
   Clock,
+  Lock,
   Minus,
   Plus,
+  ShieldCheck,
   ShoppingBag,
   Trash2,
   Truck,
+  Wrench,
   XCircle,
 } from "lucide-react";
 import { api } from "../api";
@@ -21,6 +25,8 @@ interface Props {
   onCartUpdated: (cart: CartData) => void;
   onOrderPlaced: (order: OrderData) => void;
   onOrderUpdated: (order: OrderData) => void;
+  onBrowseMenu?: () => void;
+  onViewOrders?: () => void;
 }
 
 export function CartAndTracker({
@@ -29,6 +35,8 @@ export function CartAndTracker({
   onCartUpdated,
   onOrderPlaced,
   onOrderUpdated,
+  onBrowseMenu,
+  onViewOrders,
 }: Props) {
   const [preview, setPreview] = useState<OrderPreview | null>(null);
   const [highValueAck, setHighValueAck] = useState(false);
@@ -120,9 +128,25 @@ export function CartAndTracker({
         </div>
 
         {!cart || cart.empty ? (
-          <p className="text-xs text-stone-500 py-6 text-center">
-            Your cart is empty. Ask Genie to find something tasty!
-          </p>
+          <div className="py-7 text-center">
+            <div className="w-11 h-11 rounded-2xl bg-stone-100 text-stone-400 flex items-center justify-center mx-auto mb-2.5">
+              <ShoppingBag className="w-5 h-5" />
+            </div>
+            <p className="text-xs font-semibold text-stone-700">Your cart is empty</p>
+            <p className="text-[11px] text-stone-500 mt-1 max-w-[200px] mx-auto">
+              Ask Genie to pick dishes or browse restaurants manually.
+            </p>
+            {onBrowseMenu && (
+              <button
+                type="button"
+                onClick={onBrowseMenu}
+                className="mt-3.5 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-200 bg-stone-50 hover:border-brand-500 hover:text-brand-600 text-xs font-medium text-stone-700 transition"
+              >
+                Browse menu
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         ) : (
           <div className="space-y-3">
             <div className="text-xs bg-stone-50 rounded-lg px-3 py-2 border border-stone-100">
@@ -259,22 +283,47 @@ export function CartAndTracker({
           </p>
 
           {activeOrder.status === "CANCELLED" ? (
-            <div className="flex items-center gap-2 text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
-              <XCircle className="w-4 h-4 shrink-0" />
-              Order cancelled
+            <div className="space-y-2.5">
+              <div className="flex items-center gap-2 text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
+                <XCircle className="w-4 h-4 shrink-0" />
+                <span>Order cancelled</span>
+              </div>
+              {onViewOrders && (
+                <button
+                  type="button"
+                  onClick={onViewOrders}
+                  className="w-full py-1.5 rounded-lg border border-stone-200 bg-stone-50 hover:bg-stone-100 text-xs font-medium text-stone-700 transition"
+                >
+                  View order history
+                </button>
+              )}
             </div>
           ) : (
-            <div className="space-y-2">
+            <div className="relative space-y-2.5 pl-1">
+              <div className="absolute left-[11px] top-2 bottom-2 w-px bg-stone-200" />
               {LIFECYCLE.map((st, idx) => {
                 const done = idx <= stepIndex;
+                const current = idx === stepIndex && activeOrder.status !== "DELIVERED";
                 return (
-                  <div key={st} className="flex items-center gap-2 text-xs">
-                    <CheckCircle2
-                      className={`w-4 h-4 shrink-0 ${
-                        done ? "text-emerald-600" : "text-stone-200"
-                      }`}
-                    />
-                    <span className={done ? "font-semibold text-stone-900" : "text-stone-400"}>
+                  <div key={st} className="relative flex items-center gap-2.5 text-xs">
+                    <span
+                      className={`relative z-10 w-4 h-4 rounded-full flex items-center justify-center shrink-0 ${
+                        done
+                          ? "bg-emerald-600 text-white"
+                          : "bg-white border border-stone-300 text-transparent"
+                      } ${current ? "ring-4 ring-emerald-500/20" : ""}`}
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                    </span>
+                    <span
+                      className={
+                        current
+                          ? "font-bold text-stone-900"
+                          : done
+                          ? "font-medium text-stone-800"
+                          : "text-stone-400"
+                      }
+                    >
                       {st.replace(/_/g, " ")}
                     </span>
                   </div>
@@ -293,6 +342,44 @@ export function CartAndTracker({
           )}
         </div>
       )}
+
+      {/* System Guardrails & MCP Snapshot */}
+      <div className="bg-white rounded-2xl border border-stone-200 p-4 mt-auto">
+        <div className="flex items-center gap-2 mb-3">
+          <ShieldCheck className="w-4 h-4 text-emerald-600" />
+          <h2 className="text-xs font-bold uppercase tracking-wider text-stone-700">
+            Active Safety Engine
+          </h2>
+        </div>
+        <div className="space-y-2.5 text-[11px]">
+          <div className="flex items-start justify-between gap-2 pb-2 border-b border-stone-100">
+            <span className="text-stone-500 inline-flex items-center gap-1.5">
+              <Wrench className="w-3.5 h-3.5 text-brand-500" />
+              MCP Interface
+            </span>
+            <span className="font-mono font-semibold text-stone-800 text-right">/mcp • 8 tools</span>
+          </div>
+          <div className="flex items-start justify-between gap-2 pb-2 border-b border-stone-100">
+            <span className="text-stone-500 inline-flex items-center gap-1.5">
+              <Lock className="w-3.5 h-3.5 text-emerald-600" />
+              Order Lock
+            </span>
+            <span className="font-medium text-stone-800 text-right">Hash + 5m TTL</span>
+          </div>
+          <div className="flex items-start justify-between gap-2 pb-2 border-b border-stone-100">
+            <span className="text-stone-500">High-value rule</span>
+            <span className="font-medium text-stone-800 text-right">Reconfirm &gt; ₹2,000</span>
+          </div>
+          <div className="flex items-start justify-between gap-2 pb-2 border-b border-stone-100">
+            <span className="text-stone-500">Closed / Injection</span>
+            <span className="font-semibold text-emerald-700 text-right">Blocked in code</span>
+          </div>
+          <div className="flex items-start justify-between gap-2">
+            <span className="text-stone-500">Live Catalog</span>
+            <span className="font-medium text-stone-800 text-right">120 stores • 3,000 dishes</span>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
