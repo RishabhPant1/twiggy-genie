@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from backend.app import commerce
 from backend.app.guardrails import GuardrailViolation
+from backend.app.lang_detect import detect_language_route
 from backend.app.llm import LLMUnavailableError, MultiProviderLLMRouter
 from backend.app.models import ChatMessage, User
 
@@ -171,7 +172,40 @@ def execute_tool_call(db: Session, user: User, name: str, args: dict[str, Any]) 
         }
 
 
-def _build_system_prompt(user: User, usuals: list[dict], cart: dict) -> str:
+def _build_language_lock(message: str) -> tuple[str, str, str]:
+    """Compute a strict per-turn language instruction from the CURRENT user message only."""
+    provider, code = detect_language_route(message)
+    has_devanagari = any("\u0900" <= ch <= "\u097F" for ch in message)
+    if provider == "browser" and code == "en-IN":
+        return (
+            provider,
+            code,
+            "CURRENT TURN LANGUAGE LOCK: The user wrote this latest message in ENGLISH. "
+            "You MUST reply ONLY in clear English. Ignore the language used in earlier conversation turns.",
+        )
+    if provider == "sarvam" and code == "hi-IN" and not has_devanagari:
+        return (
+            provider,
+            code,
+            "CURRENT TURN LANGUAGE LOCK: The user wrote this latest message in HINGLISH (Hindi in Roman script). "
+            "Reply ONLY in natural Hinglish (Roman script).",
+        )
+    if provider == "sarvam" and code == "hi-IN" and has_devanagari:
+        return (
+            provider,
+            code,
+            "CURRENT TURN LANGUAGE LOCK: The user wrote this latest message in HINDI (Devanagari script). "
+            "Reply ONLY in Hindi (Devanagari script).",
+        )
+    return (
+        provider,
+        code,
+        f"CURRENT TURN LANGUAGE LOCK: The user wrote this latest message in language/script '{code}'. "
+        "Reply ONLY in that exact same language and script, ignoring the language of earlier turns.",
+    )
+
+
+def _build_system_prompt(user: User, usuals: list[dict], cart: dict, language_lock: str) -> str:
     usuals_line = (
         "; ".join(f"{u['dish_name']} from {u['restaurant_name']} ({u['times_ordered']}x)" for u in usuals)
         if usuals
@@ -211,11 +245,15 @@ def _build_system_prompt(user: User, usuals: list[dict], cart: dict) -> str:
         "(e.g. 6+ items or office order) that is likely to exceed ₹2,000 — ALWAYS warn clearly about the "
         "₹2,000 high-value extra confirmation requirement (even when suggesting alternatives) before calling "
         "place_order with confirm_high_value=true.\n"
-        "6. Strictly match the user's language: reply in clear English when the user writes in English; "
-        "reply in natural Hinglish ONLY when the user writes in Hinglish.\n"
+        "6. Strictly mirror the user's exact language AND script: "
+        "reply in English for English; natural Hinglish (Roman script) for Hinglish; "
+        "Hindi/Tamil/Telugu/Bengali/Marathi/Gujarati/Kannada/Malayalam/Punjabi/Odia in that exact language & script "
+        "when the user writes in it; and the matching foreign language (e.g. Spanish, French, German, Japanese, Arabic, etc.) "
+        "when the user writes in a foreign language. Keep restaurant names, dish IDs, and ₹ prices exact.\n"
         "7. Keep replies concise, friendly, and accurate — only cite restaurants/dishes/prices returned by tools.\n"
         "8. Be tool-efficient: if search_restaurants returns 0 matches for a specific dish, do NOT loop "
-        "through unrelated restaurants. Do at most 1 broader search for safe alternatives, then reply clearly."
+        "through unrelated restaurants. Do at most 1 broader search for safe alternatives, then reply clearly.\n\n"
+        f"{language_lock}"
     )
 
 
@@ -257,8 +295,9 @@ async def run_agent_turn(
     cart_before = commerce.view_cart(db, user)
     history = _load_recent_messages(db, user.id, session_id) if persist_history else []
 
+    user_provider, user_lang, language_lock = _build_language_lock(message)
     messages: list[dict[str, Any]] = [
-        {"role": "system", "content": _build_system_prompt(user, usuals, cart_before)},
+        {"role": "system", "content": _build_system_prompt(user, usuals, cart_before, language_lock)},
         *history,
         {"role": "user", "content": message},
     ]
@@ -369,6 +408,10 @@ async def run_agent_turn(
     if not final_reply:
         final_reply = "I checked that for you. Let me know how you'd like to proceed!"
 
+    # Route TTS strictly from the CURRENT user turn's detected language
+    # (prevents Hinglish history from leaking into English turns and draining Sarvam credits).
+    tts_provider, tts_lang = user_provider, user_lang
+
     # Stream reply in smooth readable chunks for the web chat UI.
     chunk_size = 24
     for i in range(0, len(final_reply), chunk_size):
@@ -397,7 +440,12 @@ async def run_agent_turn(
                 session_id=session_id,
                 role="assistant",
                 content=final_reply,
-                meta={"tool_trace": tool_trace, "metrics": metrics},
+                meta={
+                    "tool_trace": tool_trace,
+                    "metrics": metrics,
+                    "tts_route": tts_provider,
+                    "tts_lang": tts_lang,
+                },
             )
         )
         db.commit()
@@ -407,6 +455,8 @@ async def run_agent_turn(
         "reply": final_reply,
         "tool_trace": tool_trace,
         "metrics": metrics,
+        "tts_route": tts_provider,
+        "tts_lang": tts_lang,
     }
 
 

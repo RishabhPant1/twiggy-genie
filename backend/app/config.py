@@ -23,9 +23,9 @@ class Settings(BaseSettings):
     )
     dataset_dir: str = str(DEFAULT_DATASET_DIR)
 
-    # Multi-provider LLM fallback chain (comma-separated models supported per provider!)
-    llm_provider_order: str = "gemini,groq,nvidia,openrouter,cerebras,mistral"
-    llm_timeout_seconds: float = 30.0
+    # Multi-provider LLM fallback chain (Groq first for ultra-fast LPU latency in live chat!)
+    llm_provider_order: str = "groq,gemini,nvidia,openrouter,cerebras,mistral"
+    llm_timeout_seconds: float = 15.0
 
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash-lite,gemini-flash-lite-latest"
@@ -67,6 +67,17 @@ class Settings(BaseSettings):
     otp_ttl_seconds: int = 600
     otp_max_attempts: int = 5
     otp_resend_cooldown_seconds: int = 60
+
+    # Optional Sarvam AI TTS (natural Hinglish / Indian voices via bulbul:v4-flash)
+    # Leave blank to use zero-cost browser Web Speech API fallback.
+    sarvam_api_key: str = ""
+    sarvam_tts_model: str = "bulbul:v4-flash"
+    sarvam_tts_speaker: str = "ishita_enhi_companion"
+    sarvam_tts_max_chars: int = 350
+
+    @property
+    def sarvam_tts_enabled(self) -> bool:
+        return bool(self.sarvam_api_key.strip())
 
     @property
     def clerk_enabled(self) -> bool:

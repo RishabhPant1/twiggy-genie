@@ -1,14 +1,17 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import hmac
 import json
+import re
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
@@ -24,9 +27,17 @@ from backend.app.guardrails import (
     normalize_allergens,
     normalize_diet,
 )
+from backend.app.lang_detect import detect_language_route
 from backend.app.llm import MultiProviderLLMRouter
 from backend.app.mailer import send_otp_email, send_password_reset_email
-from backend.app.models import AuthToken, ChatMessage, EmailOTP, PasswordResetOTP, User
+from backend.app.models import (
+    AuthToken,
+    ChatMessage,
+    EmailOTP,
+    OrderConfirmation,
+    PasswordResetOTP,
+    User,
+)
 from backend.app.schemas import (
     AuthResponse,
     CancelOrderRequest,
@@ -42,6 +53,7 @@ from backend.app.schemas import (
     ProfileUpdateRequest,
     ResetPasswordRequest,
     SignupRequest,
+    TTSRequest,
     UserProfileResponse,
     VerifyOtpRequest,
     VerifyResetOtpRequest,
@@ -104,7 +116,12 @@ def _handle_guardrail(exc: GuardrailViolation) -> HTTPException:
 @router.get("/health")
 def health():
     llm = MultiProviderLLMRouter().status_summary()
-    return {"status": "ok", "service": "twiggy-genie", "llm": llm}
+    return {
+        "status": "ok",
+        "service": "twiggy-genie",
+        "llm": llm,
+        "sarvam_tts_enabled": get_settings().sarvam_tts_enabled,
+    }
 
 
 # --- Required Automated-Test Contract: POST /api/eval/token ---
@@ -576,6 +593,33 @@ def get_profile(user: User = Depends(get_current_user)):
     return _to_profile(user)
 
 
+_PROTECTED_DEMO_EMAILS = {"demo.veg@twiggy.dev", "demo.jain@twiggy.dev"}
+
+
+@router.delete("/profile")
+def delete_profile(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Permanently delete the authenticated user and all associated data (protects demo accounts)."""
+    if user.email.lower() in _PROTECTED_DEMO_EMAILS:
+        raise HTTPException(
+            status_code=403,
+            detail="Shared demo accounts cannot be deleted.",
+        )
+
+    user_id = user.id
+    user_email = user.email.lower()
+    # Explicitly clear tables without ORM cascade relationships on User.
+    db.execute(delete(OrderConfirmation).where(OrderConfirmation.user_id == user_id))
+    db.execute(delete(ChatMessage).where(ChatMessage.user_id == user_id))
+    db.execute(delete(EmailOTP).where(EmailOTP.email == user_email))
+    db.execute(delete(PasswordResetOTP).where(PasswordResetOTP.email == user_email))
+    db.delete(user)
+    db.commit()
+    return {"ok": True, "message": "Your account and all personal data have been deleted."}
+
+
 @router.patch("/profile", response_model=UserProfileResponse)
 def update_profile(
     payload: ProfileUpdateRequest,
@@ -813,6 +857,46 @@ def suggestions(user: User = Depends(get_current_user), db: Session = Depends(ge
 
 
 # --- Genie Streaming Chat (M4 + G1) ---
+@router.get("/chat/sessions")
+def chat_sessions(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """List distinct chat sessions for the current user, newest first."""
+    rows = (
+        db.execute(
+            select(ChatMessage)
+            .where(ChatMessage.user_id == user.id)
+            .order_by(ChatMessage.id.asc())
+        )
+        .scalars()
+        .all()
+    )
+    by_session: dict[str, dict] = {}
+    for r in rows:
+        entry = by_session.get(r.session_id)
+        if entry is None:
+            entry = {
+                "session_id": r.session_id,
+                "title": "New chat",
+                "message_count": 0,
+                "last_id": r.id,
+                "updated_at": r.created_at.isoformat(),
+            }
+            by_session[r.session_id] = entry
+        entry["message_count"] += 1
+        entry["last_id"] = r.id
+        entry["updated_at"] = r.created_at.isoformat()
+        if entry["title"] == "New chat" and r.role == "user" and r.content.strip():
+            text = r.content.strip().replace("\n", " ")
+            entry["title"] = text[:48] + ("…" if len(text) > 48 else "")
+
+    sessions = sorted(by_session.values(), key=lambda s: s["last_id"], reverse=True)
+    for s in sessions:
+        s.pop("last_id", None)
+    return {"sessions": sessions}
+
+
 @router.get("/chat/history")
 def chat_history(
     session_id: str = "default",
@@ -855,6 +939,93 @@ def clear_chat_history(
     )
     db.commit()
     return {"ok": True}
+
+
+_SARVAM_CLIENT: httpx.AsyncClient | None = None
+_SARVAM_INDIAN_LANGS = {
+    "hi-IN", "bn-IN", "ta-IN", "te-IN", "kn-IN",
+    "ml-IN", "gu-IN", "mr-IN", "pa-IN", "od-IN",
+}
+
+
+def _get_sarvam_client() -> httpx.AsyncClient:
+    """Reuse a keep-alive HTTP client to skip repeated TCP+TLS handshakes to Sarvam AI."""
+    global _SARVAM_CLIENT
+    if _SARVAM_CLIENT is None or _SARVAM_CLIENT.is_closed:
+        _SARVAM_CLIENT = httpx.AsyncClient(timeout=12.0)
+    return _SARVAM_CLIENT
+
+
+def _detect_tts_language(text: str) -> str:
+    provider, code = detect_language_route(text)
+    return code if provider == "sarvam" else "hi-IN"
+
+
+@router.post("/voice/tts")
+async def voice_tts(
+    payload: TTSRequest,
+    _user: User = Depends(get_current_user),
+):
+    """Synthesize natural Indian/Hinglish speech via Sarvam AI bulbul:v4-flash (auth required)."""
+    settings = get_settings()
+    if not settings.sarvam_tts_enabled:
+        raise HTTPException(
+            status_code=503,
+            detail="Sarvam TTS is not configured; use browser SpeechSynthesis fallback.",
+        )
+
+    spoken = payload.text.strip()[: settings.sarvam_tts_max_chars]
+    if not spoken:
+        raise HTTPException(status_code=400, detail="Text cannot be empty.")
+
+    lang_code = payload.language_code or _detect_tts_language(spoken)
+    if lang_code not in _SARVAM_INDIAN_LANGS:
+        # Refuse non-Indian languages here so Sarvam credits are reserved exclusively for Indian languages.
+        raise HTTPException(
+            status_code=400,
+            detail="Sarvam TTS is reserved for Indian languages; use browser SpeechSynthesis.",
+        )
+
+    body: dict = {
+        "text": spoken,
+        "target_language_code": lang_code,
+        "model": settings.sarvam_tts_model,
+        "pace": 1.08,
+        "speech_sample_rate": 16000,
+        "output_audio_codec": "mp3",
+    }
+    # Use the Hinglish companion persona for Hindi/Hinglish; let Sarvam auto-select native voice for other Indic scripts.
+    if lang_code == "hi-IN":
+        body["speaker"] = settings.sarvam_tts_speaker
+    try:
+        client = _get_sarvam_client()
+        resp = await client.post(
+            "https://api.sarvam.ai/text-to-speech",
+            headers={
+                "api-subscription-key": settings.sarvam_api_key.strip(),
+                "Content-Type": "application/json",
+            },
+            json=body,
+        )
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail=f"Sarvam TTS unreachable: {exc.__class__.__name__}") from exc
+
+    if resp.status_code != 200:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Sarvam TTS error (HTTP {resp.status_code}).",
+        )
+
+    audios = (resp.json() or {}).get("audios") or []
+    if not audios:
+        raise HTTPException(status_code=502, detail="Sarvam TTS returned empty audio.")
+
+    audio_bytes = base64.b64decode(audios[0])
+    return Response(
+        content=audio_bytes,
+        media_type="audio/mpeg",
+        headers={"Cache-Control": "no-store", "X-TTS-Provider": "sarvam"},
+    )
 
 
 @router.post("/chat")
