@@ -252,7 +252,9 @@ def _build_system_prompt(user: User, usuals: list[dict], cart: dict, language_lo
         "when the user writes in a foreign language. Keep restaurant names, dish IDs, and ₹ prices exact.\n"
         "7. Keep replies concise, friendly, and accurate — only cite restaurants/dishes/prices returned by tools.\n"
         "8. Be tool-efficient: if search_restaurants returns 0 matches for a specific dish, do NOT loop "
-        "through unrelated restaurants. Do at most 1 broader search for safe alternatives, then reply clearly.\n\n"
+        "through unrelated restaurants. Do at most 1 broader search for safe alternatives, then reply clearly. "
+        "When showing general options (e.g. 'safe veg options'), call get_menu on AT MOST 2 top restaurants — "
+        "never fan out across all search results.\n\n"
         f"{language_lock}"
     )
 
@@ -316,6 +318,7 @@ async def run_agent_turn(
     cart_changed = False
     latest_order: dict | None = None
     has_confirmed = _user_explicitly_confirmed(message)
+    get_menu_calls_total = 0
 
     for step in range(max_steps):
         try:
@@ -342,6 +345,7 @@ async def run_agent_turn(
             final_reply = assistant_msg.get("content") or ""
             break
 
+        get_menu_calls_step = 0
         for tc in tool_calls:
             fn = tc["function"]
             tool_name = fn["name"]
@@ -367,7 +371,18 @@ async def run_agent_turn(
                         "message": "Stop and show the preview summary to the user first. Only call place_order after they explicitly reply 'yes'.",
                     },
                 }
+            elif tool_name == "get_menu" and (get_menu_calls_step >= 2 or get_menu_calls_total >= 4):
+                tool_output = {
+                    "ok": False,
+                    "error": {
+                        "code": "MENU_FANOUT_LIMIT",
+                        "message": "Enough menus are already loaded for this turn. Stop calling get_menu and present the best options from the data you already have.",
+                    },
+                }
             else:
+                if tool_name == "get_menu":
+                    get_menu_calls_step += 1
+                    get_menu_calls_total += 1
                 tool_output = execute_tool_call(db, user, tool_name, tool_args)
 
             if tool_name == "add_to_cart" and tool_output.get("ok"):
@@ -394,12 +409,13 @@ async def run_agent_turn(
                 "error": tool_output.get("error"),
             }
 
+            llm_payload = _compact_tool_output_for_llm(tool_name, tool_output)
             messages.append(
                 {
                     "role": "tool",
                     "tool_call_id": tc["id"],
                     "name": tool_name,
-                    "content": json.dumps(tool_output, ensure_ascii=False),
+                    "content": json.dumps(llm_payload, ensure_ascii=False),
                 }
             )
     else:
@@ -458,6 +474,75 @@ async def run_agent_turn(
         "tts_route": tts_provider,
         "tts_lang": tts_lang,
     }
+
+
+def _compact_tool_output_for_llm(tool_name: str, output: dict[str, Any]) -> dict[str, Any]:
+    """Trim verbose catalog fields sent back to the LLM to avoid 413 token spikes & slow failovers."""
+    if not output.get("ok") or not isinstance(output.get("data"), dict):
+        return output
+    data = output["data"]
+    if tool_name == "get_menu":
+        dishes = list(data.get("dishes") or [])
+        dishes_sorted = sorted(dishes, key=lambda d: float(d.get("rating") or 0), reverse=True)
+        compact_dishes = []
+        for d in dishes_sorted[:10]:
+            entry = {
+                "id": d["id"],
+                "name": d["name"],
+                "price": d["price"],
+                "veg_type": d["veg_type"],
+                "jain_friendly": d["jain_friendly"],
+                "spice_level": d["spice_level"],
+                "allergens": d["allergens"],
+                "rating": d["rating"],
+                "safe_for_user": d["safe_for_user"],
+            }
+            if not d.get("safe_for_user"):
+                entry["blocked_reasons"] = d.get("blocked_reasons", [])
+            compact_dishes.append(entry)
+        rest = data.get("restaurant") or {}
+        return {
+            "ok": True,
+            "data": {
+                "restaurant": {
+                    "id": rest.get("id"),
+                    "name": rest.get("name"),
+                    "is_open": rest.get("is_open"),
+                    "eta_minutes": rest.get("eta_minutes"),
+                    "distance_km": rest.get("distance_km"),
+                },
+                "total_dishes": len(dishes),
+                "showing_top": len(compact_dishes),
+                "dishes": compact_dishes,
+            },
+        }
+    if tool_name == "search_restaurants":
+        compact_rests = []
+        for r in (data.get("restaurants") or [])[:10]:
+            desc = str(r.get("description") or "")
+            compact_rests.append(
+                {
+                    "id": r.get("id"),
+                    "name": r.get("name"),
+                    "cuisine": r.get("cuisine"),
+                    "rating": r.get("rating"),
+                    "is_open": r.get("is_open"),
+                    "eta_minutes": r.get("eta_minutes"),
+                    "distance_km": r.get("distance_km"),
+                    "safe_dish_count": r.get("safe_dish_count"),
+                    "min_safe_price": r.get("min_safe_price"),
+                    "untrusted_content_sanitized": r.get("untrusted_content_sanitized"),
+                    "description": desc[:100] + ("..." if len(desc) > 100 else ""),
+                }
+            )
+        return {
+            "ok": True,
+            "data": {
+                **{k: v for k, v in data.items() if k != "restaurants"},
+                "restaurants": compact_rests,
+            },
+        }
+    return output
 
 
 def _summarize_tool_output(name: str, output: dict[str, Any]) -> str:
