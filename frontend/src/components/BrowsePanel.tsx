@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { ArrowLeft, Clock, Flame, Plus, ShieldAlert, ShieldCheck, Star } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { ArrowLeft, Clock, Flame, Plus, Search, ShieldAlert, ShieldCheck, Star } from "lucide-react";
 import { api } from "../api";
 import type { CartData, Dish, Restaurant } from "../types";
 
@@ -14,8 +14,26 @@ export function BrowsePanel({ userCity, onCartUpdated }: Props) {
   const [dishes, setDishes] = useState<Dish[]>([]);
   const [includeClosed, setIncludeClosed] = useState(true);
   const [cuisine, setCuisine] = useState("");
+  const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(false);
   const [toast, setToast] = useState<{ text: string; ok: boolean } | null>(null);
+
+  const filteredRestaurants = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return restaurants;
+    return restaurants.filter(
+      (r) =>
+        r.name.toLowerCase().includes(q) ||
+        r.cuisine.toLowerCase().includes(q) ||
+        r.id.toLowerCase().includes(q)
+    );
+  }, [restaurants, query]);
+
+  const filteredDishes = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return dishes;
+    return dishes.filter((d) => d.name.toLowerCase().includes(q));
+  }, [dishes, query]);
 
   const loadRestaurants = async () => {
     setLoading(true);
@@ -41,6 +59,7 @@ export function BrowsePanel({ userCity, onCartUpdated }: Props) {
   const openMenu = async (r: Restaurant) => {
     setLoading(true);
     setToast(null);
+    setQuery("");
     try {
       const res = await api.getMenu(r.id);
       setSelected(res.restaurant);
@@ -71,6 +90,7 @@ export function BrowsePanel({ userCity, onCartUpdated }: Props) {
           <button
             onClick={() => {
               setSelected(null);
+              setQuery("");
               setToast(null);
             }}
             className="inline-flex items-center gap-1.5 text-sm font-semibold text-stone-700 hover:text-brand-600"
@@ -80,38 +100,50 @@ export function BrowsePanel({ userCity, onCartUpdated }: Props) {
           </button>
         ) : (
           <div>
-            <h2 className="text-sm font-bold text-stone-900">{userCity} Catalogue</h2>
+            <h2 className="text-sm font-bold text-stone-900">{userCity} Restaurants</h2>
             <p className="text-xs text-stone-500">
-              Try adding a blocked allergen or closed restaurant dish to see server-side guardrails.
+              Browse open kitchens and dishes tailored to your dietary preferences.
             </p>
           </div>
         )}
 
-        {!selected && (
-          <div className="flex items-center gap-2">
-            <select
-              value={cuisine}
-              onChange={(e) => setCuisine(e.target.value)}
-              className="px-2.5 py-1.5 text-xs border border-stone-200 rounded-lg bg-stone-50"
-            >
-              <option value="">All cuisines</option>
-              {["South Indian", "North Indian", "Biryani", "Chinese", "Street Food", "Healthy", "Desserts", "Seafood"].map(
-                (c) => (
-                  <option key={c} value={c}>{c}</option>
-                )
-              )}
-            </select>
-            <label className="inline-flex items-center gap-1.5 text-xs text-stone-600 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={includeClosed}
-                onChange={(e) => setIncludeClosed(e.target.checked)}
-                className="rounded border-stone-300"
-              />
-              Show closed
-            </label>
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-stone-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={selected ? "Search dishes..." : "Search restaurants..."}
+              className="pl-8 pr-2.5 py-1.5 text-xs border border-stone-200 rounded-lg bg-stone-50 w-44 sm:w-52 focus:outline-none focus:ring-2 focus:ring-brand-500"
+            />
           </div>
-        )}
+          {!selected && (
+            <>
+              <select
+                value={cuisine}
+                onChange={(e) => setCuisine(e.target.value)}
+                className="px-2.5 py-1.5 text-xs border border-stone-200 rounded-lg bg-stone-50"
+              >
+                <option value="">All cuisines</option>
+                {["South Indian", "North Indian", "Biryani", "Chinese", "Street Food", "Healthy", "Desserts", "Seafood"].map(
+                  (c) => (
+                    <option key={c} value={c}>{c}</option>
+                  )
+                )}
+              </select>
+              <label className="inline-flex items-center gap-1.5 text-xs text-stone-600 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={includeClosed}
+                  onChange={(e) => setIncludeClosed(e.target.checked)}
+                  className="rounded border-stone-300"
+                />
+                Show closed
+              </label>
+            </>
+          )}
+        </div>
       </div>
 
       {toast && (
@@ -141,15 +173,20 @@ export function BrowsePanel({ userCity, onCartUpdated }: Props) {
                 )}
                 {selected.untrusted_content_sanitized && (
                   <span className="text-xs px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-medium">
-                    Prompt injection stripped
+                    Menu note filtered
                   </span>
                 )}
               </div>
               <p className="text-xs text-stone-500 mt-1">{selected.description}</p>
             </div>
 
+            {filteredDishes.length === 0 ? (
+              <p className="text-xs text-stone-500 text-center py-8">
+                No dishes match &ldquo;{query}&rdquo;.
+              </p>
+            ) : (
             <div className="grid sm:grid-cols-2 gap-3">
-              {dishes.map((dish) => (
+              {filteredDishes.map((dish) => (
                 <div
                   key={dish.id}
                   className={`p-3 rounded-xl border transition ${
@@ -203,7 +240,11 @@ export function BrowsePanel({ userCity, onCartUpdated }: Props) {
                           ? "bg-brand-50 text-brand-700 hover:bg-brand-500 hover:text-white"
                           : "bg-stone-100 text-stone-600 hover:bg-rose-100 hover:text-rose-700"
                       }`}
-                      title="Calls POST /api/cart/items (server enforces guardrails)"
+                      title={
+                        dish.safe_for_user && selected.is_open
+                          ? "Add to cart"
+                          : "Unavailable for your dietary profile or store hours"
+                      }
                     >
                       <Plus className="w-3.5 h-3.5" />
                       Add
@@ -212,10 +253,15 @@ export function BrowsePanel({ userCity, onCartUpdated }: Props) {
                 </div>
               ))}
             </div>
+            )}
           </div>
+        ) : filteredRestaurants.length === 0 ? (
+          <p className="text-xs text-stone-500 text-center py-10">
+            No restaurants match &ldquo;{query}&rdquo;.
+          </p>
         ) : (
           <div className="grid sm:grid-cols-2 gap-3">
-            {restaurants.map((r) => (
+            {filteredRestaurants.map((r) => (
               <button
                 key={r.id}
                 onClick={() => openMenu(r)}
@@ -248,7 +294,7 @@ export function BrowsePanel({ userCity, onCartUpdated }: Props) {
                   )}
                   {r.untrusted_content_sanitized && (
                     <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-medium">
-                      Sanitized
+                      Note filtered
                     </span>
                   )}
                 </div>

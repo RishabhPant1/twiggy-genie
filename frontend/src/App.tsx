@@ -6,8 +6,10 @@ import {
   Moon,
   Package,
   Plus,
+  RotateCcw,
   Settings,
   ShieldCheck,
+  ShoppingBag,
   Store,
   Sun,
   Trash2,
@@ -28,7 +30,7 @@ import type {
   UserProfile,
 } from "./types";
 
-type Tab = "chat" | "browse" | "orders";
+type Tab = "chat" | "browse" | "orders" | "cart";
 
 const makeSessionId = () => `s_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
@@ -53,7 +55,43 @@ export function App() {
   const [chatSessions, setChatSessions] = useState<ChatSessionSummary[]>([]);
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [suggestions, setSuggestions] = useState<SuggestionsData | null>(null);
+  const [orderNotice, setOrderNotice] = useState<{ text: string; ok: boolean } | null>(null);
+  const [reorderingId, setReorderingId] = useState<string | null>(null);
   const sseRef = useRef<EventSource | null>(null);
+
+  const handleReorder = async (order: OrderData) => {
+    setReorderingId(order.order_id);
+    setOrderNotice(null);
+    let added = 0;
+    let lastError = "";
+    try {
+      for (const item of order.items) {
+        try {
+          const updatedCart = await api.addToCart(item.dish_id, item.quantity);
+          setCart(updatedCart);
+          added += 1;
+        } catch (err) {
+          lastError = err instanceof Error ? err.message : "Item unavailable";
+        }
+      }
+      if (added > 0) {
+        setOrderNotice({
+          text:
+            added === order.items.length
+              ? `Added items from ${order.restaurant_name} to your cart.`
+              : `Added ${added}/${order.items.length} items (${lastError}).`,
+          ok: true,
+        });
+      } else {
+        setOrderNotice({
+          text: lastError || "Could not reorder these items right now.",
+          ok: false,
+        });
+      }
+    } finally {
+      setReorderingId(null);
+    }
+  };
 
   const refreshSessions = async () => {
     try {
@@ -278,6 +316,15 @@ export function App() {
             <Package className="w-3.5 h-3.5" />
             Orders ({orders.length})
           </button>
+          <button
+            onClick={() => setTab("cart")}
+            className={`lg:hidden inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition ${
+              tab === "cart" ? "bg-white text-stone-900 shadow-sm" : "text-stone-600 hover:text-stone-900"
+            }`}
+          >
+            <ShoppingBag className="w-3.5 h-3.5" />
+            Cart ({cart?.items?.reduce((sum, i) => sum + i.quantity, 0) ?? 0})
+          </button>
         </nav>
 
         {/* Right Actions */}
@@ -462,22 +509,43 @@ export function App() {
           )}
           {tab === "orders" && (
             <div className="h-full bg-white rounded-2xl border border-stone-200 p-4 overflow-y-auto scrollbar-thin">
-              <h2 className="text-sm font-bold text-stone-900 mb-3">Order History</h2>
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <h2 className="text-sm font-bold text-stone-900">Order History</h2>
+                {orders.length > 0 && (
+                  <span className="text-[11px] text-stone-500">{orders.length} total</span>
+                )}
+              </div>
+              {orderNotice && (
+                <div
+                  className={`mb-3 px-3 py-2 rounded-lg text-xs border ${
+                    orderNotice.ok
+                      ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                      : "bg-rose-50 border-rose-200 text-rose-800"
+                  }`}
+                >
+                  {orderNotice.text}
+                </div>
+              )}
               {orders.length === 0 ? (
                 <p className="text-xs text-stone-500 py-10 text-center">No orders yet.</p>
               ) : (
                 <div className="space-y-3">
                   {orders.map((o) => (
-                    <button
+                    <div
                       key={o.order_id}
                       onClick={() => setActiveOrder(o)}
-                      className={`w-full text-left p-3.5 rounded-xl border transition ${
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") setActiveOrder(o);
+                      }}
+                      className={`w-full text-left p-3.5 rounded-xl border transition cursor-pointer ${
                         activeOrder?.order_id === o.order_id
                           ? "border-brand-500 bg-brand-50/30"
                           : "border-stone-200 hover:border-stone-300"
                       }`}
                     >
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-2">
                         <span className="text-sm font-bold text-stone-900">{o.restaurant_name}</span>
                         <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-stone-100 text-stone-700">
                           {o.status}
@@ -486,13 +554,45 @@ export function App() {
                       <p className="text-xs text-stone-500 mt-1">
                         {o.items.map((i) => `${i.quantity}x ${i.name}`).join(", ")}
                       </p>
-                      <p className="text-xs font-semibold text-stone-800 mt-1.5">
-                        ₹{o.total_inr} • {o.order_id}
-                      </p>
-                    </button>
+                      <div className="flex items-center justify-between gap-2 mt-2.5">
+                        <p className="text-xs font-semibold text-stone-800">
+                          ₹{o.total_inr} • {o.order_id}
+                        </p>
+                        <button
+                          type="button"
+                          disabled={reorderingId === o.order_id}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleReorder(o);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-stone-200 bg-stone-50 hover:border-brand-500 hover:text-brand-600 text-[11px] font-semibold text-stone-700 transition disabled:opacity-50"
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                          {reorderingId === o.order_id ? "Adding..." : "Order again"}
+                        </button>
+                      </div>
+                    </div>
                   ))}
                 </div>
               )}
+            </div>
+          )}
+          {tab === "cart" && (
+            <div className="h-full min-h-0">
+              <CartAndTracker
+                cart={cart}
+                activeOrder={activeOrder}
+                onCartUpdated={setCart}
+                onOrderPlaced={handleOrderPlaced}
+                onOrderUpdated={(updated) => {
+                  setActiveOrder(updated);
+                  setOrders((prev) =>
+                    prev.map((o) => (o.order_id === updated.order_id ? updated : o))
+                  );
+                }}
+                onBrowseMenu={() => setTab("browse")}
+                onViewOrders={() => setTab("orders")}
+              />
             </div>
           )}
         </section>
@@ -544,6 +644,15 @@ export function App() {
         >
           <Package className="w-4 h-4" />
           Orders ({orders.length})
+        </button>
+        <button
+          onClick={() => setTab("cart")}
+          className={`flex flex-col items-center gap-0.5 px-3 py-1 text-[10px] font-semibold ${
+            tab === "cart" ? "text-brand-600" : "text-stone-500"
+          }`}
+        >
+          <ShoppingBag className="w-4 h-4" />
+          Cart ({cart?.items?.reduce((sum, i) => sum + i.quantity, 0) ?? 0})
         </button>
       </nav>
 

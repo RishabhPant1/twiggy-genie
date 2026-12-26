@@ -11,7 +11,6 @@ import {
   ShoppingBag,
   Trash2,
   Truck,
-  Wrench,
   XCircle,
 } from "lucide-react";
 import { api } from "../api";
@@ -239,15 +238,23 @@ export function CartAndTracker({
                 )}
                 <div className="flex gap-2">
                   <button
-                    onClick={() => setPreview(null)}
-                    className="flex-1 py-1.5 rounded-lg bg-white border border-stone-200 text-xs font-medium"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setPreview(null);
+                      setHighValueAck(false);
+                      setError(null);
+                    }}
+                    title="Close confirmation preview (items stay in cart)"
+                    className="flex-1 py-1.5 rounded-lg bg-white border border-stone-200 hover:bg-stone-50 hover:border-stone-300 active:scale-[0.99] text-stone-700 text-xs font-medium transition cursor-pointer disabled:opacity-50"
                   >
-                    Cancel
+                    Cancel preview
                   </button>
                   <button
+                    type="button"
                     disabled={busy || (preview.requires_high_value_confirm && !highValueAck)}
                     onClick={handlePlace}
-                    className="flex-1 py-1.5 rounded-lg bg-brand-500 hover:bg-brand-600 text-white text-xs font-semibold disabled:opacity-50"
+                    className="flex-1 py-1.5 rounded-lg bg-brand-500 hover:bg-brand-600 active:scale-[0.99] text-white text-xs font-semibold transition cursor-pointer disabled:opacity-50"
                   >
                     Confirm & Order
                   </button>
@@ -343,40 +350,33 @@ export function CartAndTracker({
         </div>
       )}
 
-      {/* System Guardrails & MCP Snapshot */}
+      {/* Order Protection Summary */}
       <div className="bg-white rounded-2xl border border-stone-200 p-4 mt-auto">
         <div className="flex items-center gap-2 mb-3">
           <ShieldCheck className="w-4 h-4 text-emerald-600" />
           <h2 className="text-xs font-bold uppercase tracking-wider text-stone-700">
-            Active Safety Engine
+            Order Protection
           </h2>
         </div>
         <div className="space-y-2.5 text-[11px]">
           <div className="flex items-start justify-between gap-2 pb-2 border-b border-stone-100">
             <span className="text-stone-500 inline-flex items-center gap-1.5">
-              <Wrench className="w-3.5 h-3.5 text-brand-500" />
-              MCP Interface
-            </span>
-            <span className="font-mono font-semibold text-stone-800 text-right">/mcp • 8 tools</span>
-          </div>
-          <div className="flex items-start justify-between gap-2 pb-2 border-b border-stone-100">
-            <span className="text-stone-500 inline-flex items-center gap-1.5">
               <Lock className="w-3.5 h-3.5 text-emerald-600" />
-              Order Lock
+              Price &amp; cart lock
             </span>
-            <span className="font-medium text-stone-800 text-right">Hash + 5m TTL</span>
+            <span className="font-medium text-stone-800 text-right">Held for 5 mins</span>
           </div>
           <div className="flex items-start justify-between gap-2 pb-2 border-b border-stone-100">
-            <span className="text-stone-500">High-value rule</span>
-            <span className="font-medium text-stone-800 text-right">Reconfirm &gt; ₹2,000</span>
+            <span className="text-stone-500">Large order check</span>
+            <span className="font-medium text-stone-800 text-right">Extra confirm over ₹2,000</span>
           </div>
           <div className="flex items-start justify-between gap-2 pb-2 border-b border-stone-100">
-            <span className="text-stone-500">Closed / Injection</span>
-            <span className="font-semibold text-emerald-700 text-right">Blocked in code</span>
+            <span className="text-stone-500">Kitchen &amp; allergen check</span>
+            <span className="font-semibold text-emerald-700 text-right">Always verified</span>
           </div>
           <div className="flex items-start justify-between gap-2">
-            <span className="text-stone-500">Live Catalog</span>
-            <span className="font-medium text-stone-800 text-right">120 stores • 3,000 dishes</span>
+            <span className="text-stone-500">Available catalog</span>
+            <span className="font-medium text-stone-800 text-right">120 kitchens • 3,000 dishes</span>
           </div>
         </div>
       </div>

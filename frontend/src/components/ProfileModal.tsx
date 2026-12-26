@@ -65,8 +65,8 @@ export function ProfileModal({ user, onClose, onSaved, onDeleted }: Props) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl shadow-2xl border border-stone-200 w-full max-w-md p-6">
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 overflow-y-auto">
+      <div className="bg-white rounded-2xl shadow-2xl border border-stone-200 w-full max-w-md max-h-[90vh] overflow-y-auto scrollbar-thin p-6">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-lg font-bold">Profile & Safety Rules</h2>
           <button onClick={onClose} className="p-1 rounded-lg hover:bg-stone-100">

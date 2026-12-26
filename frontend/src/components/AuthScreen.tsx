@@ -85,9 +85,9 @@ export function AuthScreen({ onAuthenticated }: Props) {
 
   return (
     <div className="min-h-screen flex items-center justify-center p-4 bg-canvas">
-      <div className="w-full max-w-4xl grid md:grid-cols-2 bg-white rounded-2xl shadow-xl border border-stone-200 overflow-hidden">
+      <div className="w-full max-w-4xl grid md:grid-cols-2 bg-white rounded-2xl shadow-xl border border-stone-200 dark:border-stone-700 overflow-hidden">
         {/* Left brand panel */}
-        <div className="bg-stone-950 text-white p-8 flex flex-col justify-between">
+        <div className="bg-stone-950 text-white p-8 flex flex-col justify-between md:border-r md:border-stone-800">
           <div>
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-brand-500/20 text-brand-100 text-xs font-medium mb-6">
               <Sparkles className="w-3.5 h-3.5" />

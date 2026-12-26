@@ -57,6 +57,71 @@ interface SpeechRecognitionInstance {
   stop: () => void;
 }
 
+function renderInlineMarkdown(text: string): React.ReactNode[] {
+  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`|\*[^*\n]+\*)/g);
+  return parts.map((part, i) => {
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      return (
+        <strong key={i} className="font-semibold">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
+      return (
+        <code
+          key={i}
+          className="px-1 py-0.5 rounded bg-black/5 dark:bg-white/10 font-mono text-[0.85em]"
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    if (part.startsWith("*") && part.endsWith("*") && part.length > 2) {
+      return (
+        <em key={i} className="italic">
+          {part.slice(1, -1)}
+        </em>
+      );
+    }
+    return <span key={i}>{part}</span>;
+  });
+}
+
+function renderMessageContent(content: string): React.ReactNode {
+  const lines = content.split("\n");
+  return (
+    <div className="space-y-1">
+      {lines.map((rawLine, idx) => {
+        const line = rawLine.trim();
+        if (!line) return <div key={idx} className="h-1.5" />;
+        const headingMatch = line.match(/^#{1,3}\s+(.*)$/);
+        if (headingMatch) {
+          return (
+            <div key={idx} className="font-bold pt-1">
+              {renderInlineMarkdown(headingMatch[1])}
+            </div>
+          );
+        }
+        const bulletMatch = rawLine.match(/^\s*[-*•]\s+(.*)$/);
+        if (bulletMatch) {
+          return (
+            <div key={idx} className="flex items-start gap-2 pl-1">
+              <span className="mt-2 w-1.5 h-1.5 rounded-full bg-current opacity-60 shrink-0" />
+              <div className="min-w-0">{renderInlineMarkdown(bulletMatch[1])}</div>
+            </div>
+          );
+        }
+        return (
+          <div key={idx} className="leading-relaxed">
+            {renderInlineMarkdown(rawLine)}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export function ChatPanel({
   user,
   sessionId,
@@ -693,13 +758,19 @@ export function ChatPanel({
             )}
 
             <div
-              className={`max-w-[85%] px-4 py-2.5 rounded-2xl text-sm whitespace-pre-wrap leading-relaxed ${
+              className={`max-w-[85%] px-4 py-2.5 rounded-2xl text-sm leading-relaxed ${
                 m.role === "user"
-                  ? "bg-brand-500 text-white rounded-br-sm"
+                  ? "bg-brand-500 text-white rounded-br-sm whitespace-pre-wrap"
                   : "bg-stone-100 text-stone-900 rounded-bl-sm"
               }`}
             >
-              {m.content || (streaming ? statusLabel : "")}
+              {m.content
+                ? m.role === "assistant"
+                  ? renderMessageContent(m.content)
+                  : m.content
+                : streaming
+                ? statusLabel
+                : ""}
             </div>
 
             {m.metrics && (
