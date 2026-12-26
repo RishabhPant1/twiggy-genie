@@ -219,8 +219,16 @@ export function CartAndTracker({
               </button>
             ) : (
               <div className="bg-brand-50 border border-brand-200 rounded-xl p-3 space-y-2">
-                <div className="text-[11px] text-brand-700 font-semibold">
-                  Confirmation ready: <code>{preview.confirmation_id}</code>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-brand-700 font-semibold">
+                    Ready to confirm your order
+                  </span>
+                  <span
+                    title={`Confirmation ID: ${preview.confirmation_id}`}
+                    className="text-[10px] text-stone-500 font-medium"
+                  >
+                    Locked 5m
+                  </span>
                 </div>
                 <div className="text-[11px] text-stone-600">
                   Delivering to: <span className="font-medium">{preview.cart.delivery_address}</span>
