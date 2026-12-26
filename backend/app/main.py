@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from backend.app.config import ROOT_DIR, get_settings
 from backend.app.db import SessionLocal, init_db
 from backend.app.mcp_server import build_mcp_bundle, get_registered_tool_names
 from backend.app.seed import seed_database
+from backend.app.simulator import register_main_loop
 
 
 class ExactMCPPathMiddleware:
@@ -48,9 +50,15 @@ def create_app() -> FastAPI:
         finally:
             db.close()
 
+        # Register the main event loop so sync REST endpoints (POST /api/orders) can start the simulator.
+        register_main_loop(asyncio.get_running_loop())
+
         # Start a fresh MCP Streamable HTTP session manager inside FastAPI's lifespan.
-        async with mcp_server.session_manager.run():
-            yield
+        try:
+            async with mcp_server.session_manager.run():
+                yield
+        finally:
+            register_main_loop(None)
 
     app = FastAPI(
         title="Twiggy Genie API & MCP Server",

@@ -20,6 +20,19 @@ _STATUS_NOTES = {
 
 _ACTIVE_TASKS: dict[str, asyncio.Task] = {}
 _SUBSCRIBERS: dict[str, set[asyncio.Queue]] = defaultdict(set)
+_MAIN_LOOP: asyncio.AbstractEventLoop | None = None
+
+
+def register_main_loop(loop: asyncio.AbstractEventLoop | None) -> None:
+    """Register FastAPI's main asyncio loop so sync threadpool endpoints can schedule simulator tasks."""
+    global _MAIN_LOOP
+    _MAIN_LOOP = loop
+
+
+def _target_loop() -> asyncio.AbstractEventLoop | None:
+    if _MAIN_LOOP is not None and not _MAIN_LOOP.is_closed() and _MAIN_LOOP.is_running():
+        return _MAIN_LOOP
+    return None
 
 
 def subscribe_order(order_id: str) -> asyncio.Queue:
@@ -35,18 +48,49 @@ def unsubscribe_order(order_id: str, queue: asyncio.Queue) -> None:
             del _SUBSCRIBERS[order_id]
 
 
+def _enqueue_nowait(queue: asyncio.Queue, payload: dict) -> None:
+    try:
+        queue.put_nowait(payload)
+    except asyncio.QueueFull:
+        pass
+
+
 def publish_order_event(order_id: str, payload: dict) -> None:
-    for queue in list(_SUBSCRIBERS.get(order_id, ())):
-        try:
-            queue.put_nowait(payload)
-        except asyncio.QueueFull:
-            pass
+    queues = list(_SUBSCRIBERS.get(order_id, ()))
+    if not queues:
+        return
+    try:
+        running = asyncio.get_running_loop()
+    except RuntimeError:
+        running = None
+    loop = _target_loop()
+    for queue in queues:
+        if running is not None and (loop is None or running is loop):
+            _enqueue_nowait(queue, payload)
+        elif loop is not None:
+            loop.call_soon_threadsafe(_enqueue_nowait, queue, payload)
+        else:
+            _enqueue_nowait(queue, payload)
 
 
-def cancel_simulator_task(order_id: str) -> None:
+def _cancel_task_on_loop(order_id: str) -> None:
     task = _ACTIVE_TASKS.pop(order_id, None)
     if task and not task.done():
         task.cancel()
+
+
+def cancel_simulator_task(order_id: str) -> None:
+    try:
+        running = asyncio.get_running_loop()
+    except RuntimeError:
+        running = None
+    loop = _target_loop()
+    if running is not None and (loop is None or running is loop):
+        _cancel_task_on_loop(order_id)
+    elif loop is not None:
+        loop.call_soon_threadsafe(_cancel_task_on_loop, order_id)
+    else:
+        _cancel_task_on_loop(order_id)
 
 
 async def _run_order_progression(order_id: str, step_seconds: float) -> None:
@@ -81,15 +125,23 @@ async def _run_order_progression(order_id: str, step_seconds: float) -> None:
         _ACTIVE_TASKS.pop(order_id, None)
 
 
+def _ensure_task_on_loop(loop: asyncio.AbstractEventLoop, order_id: str, step_seconds: float) -> None:
+    if order_id in _ACTIVE_TASKS and not _ACTIVE_TASKS[order_id].done():
+        return
+    _ACTIVE_TASKS[order_id] = loop.create_task(_run_order_progression(order_id, step_seconds))
+
+
 def start_order_simulator(order_id: str) -> None:
     settings = get_settings()
     if not settings.enable_order_simulator or settings.order_sim_step_seconds <= 0:
         return
     try:
-        loop = asyncio.get_running_loop()
+        running = asyncio.get_running_loop()
     except RuntimeError:
+        running = None
+    if running is not None:
+        _ensure_task_on_loop(running, order_id, settings.order_sim_step_seconds)
         return
-    if order_id in _ACTIVE_TASKS and not _ACTIVE_TASKS[order_id].done():
-        return
-    task = loop.create_task(_run_order_progression(order_id, settings.order_sim_step_seconds))
-    _ACTIVE_TASKS[order_id] = task
+    loop = _target_loop()
+    if loop is not None:
+        loop.call_soon_threadsafe(_ensure_task_on_loop, loop, order_id, settings.order_sim_step_seconds)
