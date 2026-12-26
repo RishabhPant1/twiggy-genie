@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useAuth, useClerk, useSignIn, useSignUp } from "@clerk/react";
 import { api, setStoredToken } from "../api";
+import { PasswordInput } from "./PasswordInput";
 import { ALL_ALLERGENS, ALL_CITIES, type DietType, type UserProfile } from "../types";
 
 const LOGOUT_FLAG = "twiggy_clerk_logged_out";
@@ -318,13 +319,12 @@ export function ClerkEmailSignupForm({ onAuthenticated, onError }: GoogleProps) 
       </div>
       <div>
         <label className="text-xs font-medium text-stone-600">Password</label>
-        <input
-          type="password"
+        <PasswordInput
           required
           minLength={8}
           value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          className="mt-1 w-full px-3 py-2 text-sm border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"
+          onChange={setPassword}
+          autoComplete="new-password"
           placeholder="Min 8 characters"
         />
       </div>
@@ -534,13 +534,12 @@ export function ClerkSignInForm({
             Forgot password?
           </button>
         </div>
-        <input
-          type="password"
+        <PasswordInput
           required
           minLength={8}
           value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          className="mt-1 w-full px-3 py-2 text-sm border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"
+          onChange={setPassword}
+          autoComplete="current-password"
           placeholder="••••••••"
         />
       </div>
@@ -789,26 +788,24 @@ export function ClerkForgotPasswordForm({
         <form onSubmit={(e) => void submitNewPassword(e)} className="space-y-3">
           <div>
             <label className="text-xs font-medium text-stone-600">New Password</label>
-            <input
-              type="password"
+            <PasswordInput
               required
               minLength={8}
               value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
+              onChange={setNewPassword}
+              autoComplete="new-password"
               placeholder="Min 8 characters"
-              className="mt-1 w-full px-3 py-2 text-sm border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"
             />
           </div>
           <div>
             <label className="text-xs font-medium text-stone-600">Confirm Password</label>
-            <input
-              type="password"
+            <PasswordInput
               required
               minLength={8}
               value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
+              onChange={setConfirmPassword}
+              autoComplete="new-password"
               placeholder="Re-enter new password"
-              className="mt-1 w-full px-3 py-2 text-sm border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"
             />
           </div>
           {error && (

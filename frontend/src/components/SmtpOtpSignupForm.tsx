@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, setStoredToken } from "../api";
+import { PasswordInput } from "./PasswordInput";
 import { ALL_ALLERGENS, ALL_CITIES, type DietType, type UserProfile } from "../types";
 
 interface Props {
@@ -164,13 +165,12 @@ export function SmtpOtpSignupForm({ fromEmail, onAuthenticated, onError }: Props
       </div>
       <div>
         <label className="text-xs font-medium text-stone-600">Password</label>
-        <input
-          type="password"
+        <PasswordInput
           required
           minLength={8}
           value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          className="mt-1 w-full px-3 py-2 text-sm border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"
+          onChange={setPassword}
+          autoComplete="new-password"
           placeholder="Min 8 characters"
         />
       </div>

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
+import { PasswordInput } from "./PasswordInput";
 
 interface Props {
   initialEmail?: string;
@@ -215,26 +216,24 @@ export function ForgotPasswordForm({
         <form onSubmit={(e) => void handleReset(e)} className="space-y-3.5">
           <div>
             <label className="text-xs font-medium text-stone-600">New Password</label>
-            <input
-              type="password"
+            <PasswordInput
               required
               minLength={8}
               value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
+              onChange={setNewPassword}
+              autoComplete="new-password"
               placeholder="Min 8 characters"
-              className="mt-1 w-full px-3 py-2 text-sm border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"
             />
           </div>
           <div>
             <label className="text-xs font-medium text-stone-600">Confirm Password</label>
-            <input
-              type="password"
+            <PasswordInput
               required
               minLength={8}
               value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
+              onChange={setConfirmPassword}
+              autoComplete="new-password"
               placeholder="Re-enter new password"
-              className="mt-1 w-full px-3 py-2 text-sm border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"
             />
           </div>
           {error && (

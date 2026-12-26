@@ -1,13 +1,9 @@
 import { useEffect, useState } from "react";
 import { ShieldCheck, Sparkles, UtensilsCrossed } from "lucide-react";
 import { api, setStoredToken } from "../api";
-import {
-  ClerkEmailSignupForm,
-  ClerkForgotPasswordForm,
-  ClerkGoogleButton,
-  ClerkSignInForm,
-} from "./ClerkGoogleButton";
+import { ClerkEmailSignupForm, ClerkForgotPasswordForm, ClerkGoogleButton, ClerkSignInForm } from "./ClerkGoogleButton";
 import { ForgotPasswordForm } from "./ForgotPasswordForm";
+import { PasswordInput } from "./PasswordInput";
 import { SmtpOtpSignupForm } from "./SmtpOtpSignupForm";
 import { ALL_ALLERGENS, ALL_CITIES, type DietType, type UserProfile } from "../types";
 
@@ -284,13 +280,12 @@ export function AuthScreen({ onAuthenticated }: Props) {
                   </button>
                 )}
               </div>
-              <input
-                type="password"
+              <PasswordInput
                 required
                 minLength={8}
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="mt-1 w-full px-3 py-2 text-sm border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"
+                onChange={setPassword}
+                autoComplete={mode === "signup" ? "new-password" : "current-password"}
                 placeholder={mode === "signup" ? "Min 8 characters" : "••••••••"}
               />
             </div>
