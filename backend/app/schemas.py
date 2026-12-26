@@ -9,7 +9,7 @@ DietType = Literal["veg", "jain", "eggetarian", "nonveg"]
 # --- Auth & Profile ---
 class SignupRequest(BaseModel):
     email: str = Field(..., min_length=5, max_length=255)
-    password: str = Field(..., min_length=6, max_length=128)
+    password: str = Field(..., min_length=8, max_length=128)
     name: str = Field(..., min_length=1, max_length=120)
     city: str = Field(default="Bengaluru")
     address: str = Field(default="12 MG Road, Bengaluru", min_length=3, max_length=400)
@@ -44,8 +44,8 @@ class VerifyResetOtpRequest(BaseModel):
 class ResetPasswordRequest(BaseModel):
     email: str = Field(..., min_length=5, max_length=255)
     reset_token: str = Field(..., min_length=16, max_length=128)
-    new_password: str = Field(..., min_length=6, max_length=128)
-    confirm_password: str = Field(..., min_length=6, max_length=128)
+    new_password: str = Field(..., min_length=8, max_length=128)
+    confirm_password: str = Field(..., min_length=8, max_length=128)
 
 
 class ProfileUpdateRequest(BaseModel):
