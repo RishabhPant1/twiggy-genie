@@ -407,3 +407,432 @@ export function ClerkEmailSignupForm({ onAuthenticated, onError }: GoogleProps) 
     </form>
   );
 }
+
+interface ClerkSignInProps {
+  email: string;
+  password: string;
+  setEmail: (v: string) => void;
+  setPassword: (v: string) => void;
+  busy: boolean;
+  setBusy: (v: boolean) => void;
+  error: string | null;
+  setError: (v: string | null) => void;
+  onForgotPassword: () => void;
+  onAuthenticated: (user: UserProfile) => void;
+}
+
+/**
+ * Unified Sign-In form when Clerk is enabled:
+ * tries local backend auth first (demo / SQLite users), then Clerk password auth over HTTPS.
+ */
+export function ClerkSignInForm({
+  email,
+  password,
+  setEmail,
+  setPassword,
+  busy,
+  setBusy,
+  error,
+  setError,
+  onForgotPassword,
+  onAuthenticated,
+}: ClerkSignInProps) {
+  const { signIn } = useSignIn();
+  const { getToken } = useAuth();
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setBusy(true);
+    const normalizedEmail = email.trim().toLowerCase();
+    try {
+      // 1) Try local backend login first (supports demo accounts & SMTP/local users).
+      try {
+        const res = await api.login(normalizedEmail, password);
+        setStoredToken(res.token);
+        onAuthenticated(res.user);
+        return;
+      } catch {
+        // Fall through to Clerk password auth.
+      }
+
+      if (!signIn) {
+        setError("Invalid email or password.");
+        return;
+      }
+
+      // 2) Authenticate via Clerk Core 3 over HTTPS.
+      sessionStorage.removeItem(LOGOUT_FLAG);
+      sessionStorage.setItem(OTP_IN_PROGRESS_FLAG, "1");
+      await signIn.reset().catch(() => {});
+      const attempt = await signIn.password({
+        emailAddress: normalizedEmail,
+        password,
+      });
+      if (attempt.error) {
+        sessionStorage.removeItem(OTP_IN_PROGRESS_FLAG);
+        setError(formatClerkError(attempt.error, "Invalid email or password."));
+        return;
+      }
+      if (signIn.status !== "complete") {
+        sessionStorage.removeItem(OTP_IN_PROGRESS_FLAG);
+        setError(
+          "Sign-in needs extra verification. Try 'Continue with Google' or 'Forgot password?'."
+        );
+        return;
+      }
+
+      const finalized = await signIn.finalize();
+      if (finalized.error) {
+        sessionStorage.removeItem(OTP_IN_PROGRESS_FLAG);
+        setError(formatClerkError(finalized.error, "Could not finalize sign-in session."));
+        return;
+      }
+
+      const clerkWin = window as unknown as {
+        Clerk?: { session?: { getToken: () => Promise<string | null> } };
+      };
+      const jwt = (await clerkWin.Clerk?.session?.getToken()) || (await getToken());
+      if (!jwt) {
+        sessionStorage.removeItem(OTP_IN_PROGRESS_FLAG);
+        throw new Error("Signed in, but could not fetch session token.");
+      }
+
+      const res = await api.clerkExchange(jwt);
+      setStoredToken(res.token);
+      sessionStorage.removeItem(OTP_IN_PROGRESS_FLAG);
+      onAuthenticated(res.user);
+    } catch (err) {
+      sessionStorage.removeItem(OTP_IN_PROGRESS_FLAG);
+      setError(formatClerkError(err, "Invalid email or password."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
+      <div>
+        <label className="text-xs font-medium text-stone-600">Email</label>
+        <input
+          type="email"
+          required
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          className="mt-1 w-full px-3 py-2 text-sm border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"
+          placeholder="you@example.com"
+        />
+      </div>
+      <div>
+        <div className="flex items-center justify-between">
+          <label className="text-xs font-medium text-stone-600">Password</label>
+          <button
+            type="button"
+            onClick={onForgotPassword}
+            className="text-xs font-medium text-brand-600 hover:underline"
+          >
+            Forgot password?
+          </button>
+        </div>
+        <input
+          type="password"
+          required
+          minLength={6}
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          className="mt-1 w-full px-3 py-2 text-sm border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"
+          placeholder="••••••••"
+        />
+      </div>
+
+      {error && (
+        <div className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
+          {error}
+        </div>
+      )}
+
+      <button
+        type="submit"
+        disabled={busy}
+        className="w-full py-2.5 rounded-lg bg-brand-500 hover:bg-brand-600 text-white font-semibold text-sm transition disabled:opacity-60"
+      >
+        {busy ? "Please wait..." : "Sign in"}
+      </button>
+    </form>
+  );
+}
+
+interface ClerkForgotProps {
+  initialEmail: string;
+  autoSendOnMount?: boolean;
+  onBack: () => void;
+  onSuccess: (message: string, resetEmail: string) => void;
+}
+
+/**
+ * 3-step Clerk HTTPS Forgot Password flow (works on Render free tier — no SMTP needed!):
+ * 1) Send 6-digit OTP -> 2) Verify OTP -> 3) New Password + Confirm Password -> back to Sign in.
+ */
+export function ClerkForgotPasswordForm({
+  initialEmail,
+  autoSendOnMount = false,
+  onBack,
+  onSuccess,
+}: ClerkForgotProps) {
+  const { signIn } = useSignIn();
+  const { signOut } = useClerk();
+
+  const [step, setStep] = useState<"email" | "otp" | "password">("email");
+  const [email, setEmail] = useState(initialEmail);
+  const [code, setCode] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+  const [autoSent, setAutoSent] = useState(false);
+
+  const sendCode = async (targetEmail: string) => {
+    if (!signIn) return;
+    const normalized = targetEmail.trim().toLowerCase();
+    if (!normalized) {
+      setError("Please enter your registered email address.");
+      return;
+    }
+    setError(null);
+    setInfo(null);
+    setBusy(true);
+    try {
+      await signIn.reset().catch(() => {});
+      const created = await signIn.create({ identifier: normalized });
+      if (created.error) {
+        setError(formatClerkError(created.error, "Could not find an account for this email."));
+        return;
+      }
+      const sent = await signIn.resetPasswordEmailCode.sendCode();
+      if (sent.error) {
+        setError(formatClerkError(sent.error, "Could not send password reset OTP."));
+        return;
+      }
+      setInfo(`A 6-digit reset OTP has been sent to ${normalized}.`);
+      setStep("otp");
+    } catch (err) {
+      setError(formatClerkError(err, "Could not send password reset OTP."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    if (autoSendOnMount && !autoSent && signIn && initialEmail.trim()) {
+      setAutoSent(true);
+      void sendCode(initialEmail);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoSendOnMount, autoSent, signIn]);
+
+  const verifyCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!signIn) return;
+    setError(null);
+    setBusy(true);
+    try {
+      const verified = await signIn.resetPasswordEmailCode.verifyCode({ code: code.trim() });
+      if (verified.error) {
+        setError(formatClerkError(verified.error, "Invalid or expired OTP code."));
+        return;
+      }
+      setInfo("OTP verified! Set your new password below.");
+      setStep("password");
+    } catch (err) {
+      setError(formatClerkError(err, "Invalid or expired OTP code."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitNewPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!signIn) return;
+    setError(null);
+    if (newPassword.length < 8) {
+      setError("Password must be at least 8 characters.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setError("Passwords do not match.");
+      return;
+    }
+    setBusy(true);
+    try {
+      sessionStorage.setItem(OTP_IN_PROGRESS_FLAG, "1");
+      const res = await signIn.resetPasswordEmailCode.submitPassword({
+        password: newPassword,
+        signOutOfOtherSessions: true,
+      });
+      if (res.error) {
+        sessionStorage.removeItem(OTP_IN_PROGRESS_FLAG);
+        setError(formatClerkError(res.error, "Could not update password."));
+        return;
+      }
+      await signIn.reset().catch(() => {});
+      await signOut().catch(() => {});
+      sessionStorage.removeItem(OTP_IN_PROGRESS_FLAG);
+      onSuccess(
+        "Password updated! Please sign in with your new password.",
+        email.trim().toLowerCase()
+      );
+    } catch (err) {
+      sessionStorage.removeItem(OTP_IN_PROGRESS_FLAG);
+      setError(formatClerkError(err, "Could not update password."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-3.5">
+      <div>
+        <h3 className="text-sm font-bold text-stone-900">Reset your password</h3>
+        <p className="text-xs text-stone-500 mt-0.5">
+          {step === "email" && "Enter your account email to receive a 6-digit OTP."}
+          {step === "otp" && "Enter the 6-digit OTP sent to your email."}
+          {step === "password" && "Create a new password for your account."}
+        </p>
+      </div>
+
+      {info && (
+        <div className="text-xs bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-lg px-3 py-2">
+          {info}
+        </div>
+      )}
+
+      {step === "otp" && (
+        <div className="text-[11px] bg-amber-50 border border-amber-200 text-amber-800 rounded-lg px-3 py-2">
+          Don&apos;t see it in your Primary Inbox? Check <strong>Spam / Promotions</strong> and mark{" "}
+          <strong>Not spam</strong>.
+        </div>
+      )}
+
+      {step === "email" && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void sendCode(email);
+          }}
+          className="space-y-3"
+        >
+          <div>
+            <label className="text-xs font-medium text-stone-600">Email</label>
+            <input
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="you@gmail.com"
+              className="mt-1 w-full px-3 py-2 text-sm border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"
+            />
+          </div>
+          {error && (
+            <div className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
+              {error}
+            </div>
+          )}
+          <button
+            type="submit"
+            disabled={busy || !signIn}
+            className="w-full py-2.5 rounded-lg bg-brand-500 hover:bg-brand-600 text-white font-semibold text-sm transition disabled:opacity-60"
+          >
+            {busy ? "Sending OTP..." : "Send reset OTP"}
+          </button>
+        </form>
+      )}
+
+      {step === "otp" && (
+        <form onSubmit={(e) => void verifyCode(e)} className="space-y-3">
+          <div>
+            <label className="text-xs font-medium text-stone-600">6-digit OTP</label>
+            <input
+              required
+              inputMode="numeric"
+              maxLength={6}
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              placeholder="123456"
+              className="mt-1 w-full px-3 py-2 text-sm tracking-widest font-mono border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"
+            />
+          </div>
+          {error && (
+            <div className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
+              {error}
+            </div>
+          )}
+          <button
+            type="submit"
+            disabled={busy || code.trim().length < 6}
+            className="w-full py-2.5 rounded-lg bg-brand-500 hover:bg-brand-600 text-white font-semibold text-sm transition disabled:opacity-60"
+          >
+            {busy ? "Verifying..." : "Verify OTP"}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void sendCode(email)}
+            className="w-full py-1 text-xs text-brand-600 hover:underline disabled:opacity-50"
+          >
+            Resend OTP
+          </button>
+        </form>
+      )}
+
+      {step === "password" && (
+        <form onSubmit={(e) => void submitNewPassword(e)} className="space-y-3">
+          <div>
+            <label className="text-xs font-medium text-stone-600">New Password</label>
+            <input
+              type="password"
+              required
+              minLength={8}
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              placeholder="Min 8 characters"
+              className="mt-1 w-full px-3 py-2 text-sm border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"
+            />
+          </div>
+          <div>
+            <label className="text-xs font-medium text-stone-600">Confirm Password</label>
+            <input
+              type="password"
+              required
+              minLength={8}
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              placeholder="Re-enter new password"
+              className="mt-1 w-full px-3 py-2 text-sm border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"
+            />
+          </div>
+          {error && (
+            <div className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
+              {error}
+            </div>
+          )}
+          <button
+            type="submit"
+            disabled={busy}
+            className="w-full py-2.5 rounded-lg bg-brand-500 hover:bg-brand-600 text-white font-semibold text-sm transition disabled:opacity-60"
+          >
+            {busy ? "Updating password..." : "Update password"}
+          </button>
+        </form>
+      )}
+
+      <button
+        type="button"
+        onClick={onBack}
+        className="w-full py-1.5 text-xs text-stone-500 hover:text-stone-800"
+      >
+        Back to sign in
+      </button>
+    </div>
+  );
+}

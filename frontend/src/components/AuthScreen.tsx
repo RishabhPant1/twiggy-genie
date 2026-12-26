@@ -1,7 +1,12 @@
 import { useEffect, useState } from "react";
 import { ShieldCheck, Sparkles, UtensilsCrossed } from "lucide-react";
 import { api, setStoredToken } from "../api";
-import { ClerkEmailSignupForm, ClerkGoogleButton } from "./ClerkGoogleButton";
+import {
+  ClerkEmailSignupForm,
+  ClerkForgotPasswordForm,
+  ClerkGoogleButton,
+  ClerkSignInForm,
+} from "./ClerkGoogleButton";
 import { ForgotPasswordForm } from "./ForgotPasswordForm";
 import { SmtpOtpSignupForm } from "./SmtpOtpSignupForm";
 import { ALL_ALLERGENS, ALL_CITIES, type DietType, type UserProfile } from "../types";
@@ -168,18 +173,33 @@ export function AuthScreen({ onAuthenticated }: Props) {
           )}
 
           {forgotMode && mode === "login" ? (
-            <ForgotPasswordForm
-              initialEmail={email}
-              autoSendOnMount={Boolean(email.trim())}
-              onBack={() => setForgotMode(false)}
-              onSuccess={(msg, resetEmail) => {
-                setEmail(resetEmail);
-                setPassword("");
-                setForgotMode(false);
-                setError(null);
-                setNotice(msg);
-              }}
-            />
+            smtpOtpEnabled ? (
+              <ForgotPasswordForm
+                initialEmail={email}
+                autoSendOnMount={Boolean(email.trim())}
+                onBack={() => setForgotMode(false)}
+                onSuccess={(msg, resetEmail) => {
+                  setEmail(resetEmail);
+                  setPassword("");
+                  setForgotMode(false);
+                  setError(null);
+                  setNotice(msg);
+                }}
+              />
+            ) : (
+              <ClerkForgotPasswordForm
+                initialEmail={email}
+                autoSendOnMount={Boolean(email.trim())}
+                onBack={() => setForgotMode(false)}
+                onSuccess={(msg, resetEmail) => {
+                  setEmail(resetEmail);
+                  setPassword("");
+                  setForgotMode(false);
+                  setError(null);
+                  setNotice(msg);
+                }}
+              />
+            )
           ) : smtpOtpEnabled && mode === "signup" ? (
             <div className="space-y-3">
               <SmtpOtpSignupForm
@@ -205,6 +225,23 @@ export function AuthScreen({ onAuthenticated }: Props) {
                 </div>
               )}
             </div>
+          ) : hasClerk && !smtpOtpEnabled && mode === "login" ? (
+            <ClerkSignInForm
+              email={email}
+              password={password}
+              setEmail={setEmail}
+              setPassword={setPassword}
+              busy={busy}
+              setBusy={setBusy}
+              error={error}
+              setError={setError}
+              onForgotPassword={() => {
+                setError(null);
+                setNotice(null);
+                setForgotMode(true);
+              }}
+              onAuthenticated={onAuthenticated}
+            />
           ) : (
           <form onSubmit={handleSubmit} className="space-y-3.5">
             {mode === "signup" && (
