@@ -380,9 +380,9 @@ export function App() {
       </header>
 
       {/* Main 3-Column AI Studio Workspace */}
-      <main className="flex-1 overflow-hidden p-3 sm:p-4 w-full max-w-[1680px] mx-auto flex gap-3 sm:gap-4 min-h-0">
+      <main className="flex-1 overflow-hidden p-2 sm:p-2.5 w-full flex gap-2.5 sm:gap-3 min-h-0">
         {/* Left Navigation & History Rail (xl+) */}
-        <aside className="hidden xl:flex w-[260px] shrink-0 flex-col bg-white rounded-2xl border border-stone-200 overflow-hidden">
+        <aside className="hidden xl:flex w-[270px] 2xl:w-[300px] shrink-0 flex-col bg-white rounded-2xl border border-stone-200 overflow-hidden">
           <div className="p-3 border-b border-stone-100">
             <button
               type="button"
@@ -598,7 +598,7 @@ export function App() {
         </section>
 
         {/* Right Live Cart / Order / Safety Rail */}
-        <aside className="hidden lg:block w-[320px] xl:w-[340px] shrink-0 h-full min-h-0">
+        <aside className="hidden lg:block w-[320px] xl:w-[350px] 2xl:w-[380px] shrink-0 h-full min-h-0">
           <CartAndTracker
             cart={cart}
             activeOrder={activeOrder}
